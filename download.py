@@ -43,6 +43,7 @@ REASONS = {
     "cookies": "could not read the sign-in: {detail}",
     "no_ytdlp": "yt-dlp is missing. Install it with:  py -m pip install -U yt-dlp",
     "network": "network error: {detail}",
+    "zoom_page": "Zoom did not show the recording: wrong link, deleted recording, or sign-in is needed",
     "zoom": "{detail}",
     "unexpected": "unexpected error: {detail}",
 }
@@ -142,9 +143,11 @@ def download_zoom(job: Job, out: Path, auth: dict, progress, stop, logger=None) 
         message = re.sub(r"\x1b\[[0-9;]*m", "", str(error)).replace("ERROR: ", "")
         if "protected by a passcode" in message:
             raise Failed("passcode") from None
+        if "Unable to extract data" in message:
+            raise Failed("zoom_page") from None
         if type(error).__name__ == "CookieLoadError":
             raise Failed("cookies", message) from None
-        raise Failed("zoom", message) from None
+        raise Failed("zoom", message.split("; please report this issue")[0]) from None
     if info is None:
         return "skipped", ""
     return "downloaded", info.get("title") or ""

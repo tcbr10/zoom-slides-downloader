@@ -50,7 +50,7 @@ jobs:
           if (-not $p.WaitForExit(120000)) { throw "self-test did not finish" }
           $report = Get-Content selftest.txt -Encoding utf8
           $report
-          if (-not ($report -match '^zoom failed zoom ')) { throw "Zoom check failed" }
+          if (-not ($report -match '^zoom failed zoom_page ')) { throw "Zoom check failed" }
           if (-not ($report -match '^slides failed (not_found|no_access|sign_in) ')) { throw "Slides check failed" }
       - name: Check that the window opens
         run: |

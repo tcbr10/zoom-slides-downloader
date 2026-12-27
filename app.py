@@ -31,6 +31,7 @@ REASONS = {
     "cookies": "לא הצלחתי לקרוא את ההתחברות: {detail}",
     "no_ytdlp": "הרכיב yt-dlp חסר",
     "network": "שגיאת רשת: {detail}",
+    "zoom_page": "זום לא הציג את ההקלטה: ייתכן שהקישור שגוי, שההקלטה נמחקה או שצריך להתחבר",
     "zoom": "שגיאה מזום: {detail}",
     "unexpected": "שגיאה לא צפויה: {detail}",
 }
@@ -61,8 +62,9 @@ class App:
         # Sizes are in pixels, so on a high-resolution screen they grow with the text.
         scale = max(1.0, root.winfo_fpixels("1i") / 96) if sys.platform == "win32" else 1.0
         px = lambda size: round(size * scale)
-        height = min(px(740), root.winfo_screenheight() - px(80))
-        root.geometry(f"{px(900)}x{height}")
+        height = min(px(740), root.winfo_screenheight() - px(110))  # room for the taskbar
+        left = max(0, (root.winfo_screenwidth() - px(900)) // 2)
+        root.geometry(f"{px(900)}x{height}+{left}+{px(10)}")
         root.minsize(px(720), min(px(620), height))
         ttk.Style(root).configure("Treeview", rowheight=px(24))
         root.protocol("WM_DELETE_WINDOW", self.close)
