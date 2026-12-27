@@ -248,11 +248,16 @@ def remove_unfinished(job: Job, folder: Path) -> None:
     match = ZOOM_RE.match(job.url) if job.kind == "zoom" else None
     if not match or not folder.is_dir():
         return
-    gc.collect()  # Windows cannot delete a file that yt-dlp still holds open
-    for path in folder.iterdir():
-        if (path.name.startswith(f"{job.number:02d} - ") and f"[{match.group(1)[:10]}] " in path.name
-                and path.name.endswith((".part", ".ytdl"))):
-            path.unlink(missing_ok=True)
+    for _ in range(30):
+        gc.collect()  # Windows cannot delete a file that is still open: here, or in a virus scan
+        try:
+            for path in folder.iterdir():
+                if (path.name.startswith(f"{job.number:02d} - ") and f"[{match.group(1)[:10]}] " in path.name
+                        and path.name.endswith((".part", ".ytdl"))):
+                    path.unlink(missing_ok=True)
+            return
+        except OSError:
+            time.sleep(0.1)
 
 
 # --- Google Slides ----------------------------------------------------------
@@ -391,6 +396,7 @@ class Runner:
         self.wanted = [""] * len(jobs)                  # and what it becomes: "paused" or "cancelled"
         self.sign_in = threading.Lock()
         self.cookies = self.opener = None
+        self.cleaners = []
 
     def set_parallel(self, parallel):
         """Takes effect when the next download starts; running ones are not interrupted."""
@@ -425,12 +431,11 @@ class Runner:
             self.change.notify_all()
 
     def _set(self, index, state, value=None):
-        if state == "cancelled":
+        if state == "cancelled":  # in the background, because it may take a moment
             job = self.jobs[index]
-            try:
-                remove_unfinished(job, self.out / job.kind)
-            except OSError:
-                pass  # a leftover .part file is harmless
+            cleaner = threading.Thread(target=remove_unfinished, args=(job, self.out / job.kind), daemon=True)
+            cleaner.start()
+            self.cleaners.append(cleaner)
         self.states[index] = state
         self.report(index, state, value)
 
@@ -448,7 +453,10 @@ class Runner:
                 elif active or "waiting" in self.states or "paused" in self.states:
                     self.change.wait()
                 else:
-                    return Counter(self.states)
+                    break
+        for cleaner in self.cleaners:
+            cleaner.join()
+        return Counter(self.states)
 
     def _work(self, index):
         state, value = self._download(index)

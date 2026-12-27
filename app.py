@@ -49,6 +49,9 @@ REASONS = {
 }
 
 
+DOT = " \u200f· "  # with a right-to-left mark, so that two English parts next to each other are not swapped
+
+
 def rtl(text: str) -> str:
     """Mark text as right-to-left, so mixed Hebrew and English keeps its order."""
     return f"\u202b{text}\u202c"
@@ -89,7 +92,7 @@ def progress_text(value: download.Progress) -> str:
             seconds = (value.total - value.done) / value.speed
             pieces.append(left_text(seconds))
             pieces.append("סיום ב-" + time.strftime("%H:%M", time.localtime(time.time() + seconds)))
-    return " · ".join(pieces)
+    return DOT.join(pieces)
 
 
 def done_text(job: download.Job, done: download.Done) -> str:
@@ -100,7 +103,7 @@ def done_text(job: download.Job, done: download.Done) -> str:
         pieces.append(f"אין בהקלטה {VIEWS[missing]} בנפרד, ירד מה שקיים")
     if job.transcript and views:
         pieces.append("עם תמלול" if done.transcript else "אין תמלול להקלטה")
-    return " · ".join(pieces)
+    return DOT.join(pieces)
 
 
 class SilentLogger:
@@ -244,13 +247,13 @@ class DownloadRow(ttk.Frame):
         self.state = state
         text = STATES[state]
         if state == "paused" and self.progress and self.job.kind == "zoom" and self.progress.total:
-            text += f" · {self.progress.done / self.progress.total:.0%}"
+            text += f"{DOT}{self.progress.done / self.progress.total:.0%}"
         elif state == "failed":
-            text += " · " + REASONS[value.code].format(detail=value.detail)
+            text += DOT + REASONS[value.code].format(detail=value.detail)
         elif state in ("downloaded", "skipped"):
             if value.title:
                 self.title.configure(text=rtl(value.title))
-            text = " · ".join(filter(None, (text, done_text(self.job, value))))
+            text = DOT.join(filter(None, (text, done_text(self.job, value))))
         self.status.configure(text=rtl(text), foreground=COLORS.get(state, ""))
         self.pause.configure(text="המשך" if state == "paused" else "השהיה",
                              state="disabled" if state in ("pausing", "cancelling") else "normal")
@@ -503,7 +506,7 @@ class App:
         speeds = [row.progress.speed for row in self.rows if row.state == "active" and row.progress and row.progress.speed]
         if speeds:
             pieces.append(f"מהירות כוללת {ltr(size_text(sum(speeds)) + '/s')}")
-        self.summary.configure(text=rtl(" · ".join(pieces)))
+        self.summary.configure(text=rtl(DOT.join(pieces)))
 
     def pause_row(self, index):
         if self.rows[index].state == "paused":

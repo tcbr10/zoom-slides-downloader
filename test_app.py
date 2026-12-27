@@ -141,7 +141,7 @@ class WindowTest(test_download.Base):
         self.assertEqual(window.zoom.values(), [("https://zoom.us/rec/share/b", "")])
 
     def test_texts(self):
-        plain = lambda text: re.sub("[\u202a-\u202c]", "", text)
+        plain = lambda text: re.sub("[\u202a-\u202c\u200f]", "", text)
         text = plain(app.progress_text(download.Progress(250_000_000, 1_000_000_000, 100_000.0, "view")))
         self.assertRegex(text, r"^מצלמה · 25% · 250.0 MB מתוך 1.00 GB · 100 KB/s · נותרו 2:05 שעות · סיום ב-\d\d:\d\d$")
         self.assertEqual(plain(app.progress_text(download.Progress(5_000_000, None, 2e6))), "5.0 MB · 2.0 MB/s")
