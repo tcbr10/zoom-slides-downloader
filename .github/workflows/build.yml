@@ -1,0 +1,87 @@
+name: Build EXE
+
+# Every push is tested and built. "Run workflow" also publishes a new release,
+# packed with the newest yt-dlp - do that when Zoom downloads stop working.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  PYTHONUTF8: "1"
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: python -m pip install --quiet --disable-pip-version-check yt-dlp pillow
+      - run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
+        continue-on-error: true
+      - run: python -m unittest -v test_download test_app
+        env:
+          SCREENSHOTS: screenshots
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: screenshots
+          path: screenshots
+
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: python -m pip install --quiet --disable-pip-version-check yt-dlp pyinstaller pillow
+      - run: pyinstaller --noconfirm --onefile --windowed --name ZoomSlidesDownloader app.py
+      - name: Check that the EXE reaches Zoom and Google
+        run: |
+          $p = Start-Process dist\ZoomSlidesDownloader.exe -ArgumentList '--self-test', "$pwd\selftest.txt" -PassThru
+          if (-not $p.WaitForExit(120000)) { throw "self-test did not finish" }
+          $report = Get-Content selftest.txt -Encoding utf8
+          $report
+          if (-not ($report -match '^zoom failed zoom ')) { throw "Zoom check failed" }
+          if (-not ($report -match '^slides failed (not_found|no_access|sign_in) ')) { throw "Slides check failed" }
+      - name: Check that the window opens
+        run: |
+          Start-Process dist\ZoomSlidesDownloader.exe
+          foreach ($i in 1..60) {
+            Start-Sleep -Milliseconds 500
+            $w = Get-Process ZoomSlidesDownloader -ErrorAction SilentlyContinue | Where-Object MainWindowTitle
+            if ($w) { break }
+          }
+          if (-not $w) { throw "no window" }
+          Start-Sleep 1
+          python -c "from PIL import ImageGrab; ImageGrab.grab().save('exe-window.png')"
+          Get-Process ZoomSlidesDownloader | Stop-Process
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ZoomSlidesDownloader
+          path: |
+            dist/ZoomSlidesDownloader.exe
+            exe-window.png
+
+  release:
+    if: github.event_name == 'workflow_dispatch'
+    needs: [test, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: ZoomSlidesDownloader
+      - run: gh release create "v1.${{ github.run_number }}" dist/ZoomSlidesDownloader.exe --repo "${{ github.repository }}" --target "${{ github.sha }}" --title "v1.${{ github.run_number }}" --notes "Windows EXE. No installation needed."
+        env:
+          GH_TOKEN: ${{ github.token }}

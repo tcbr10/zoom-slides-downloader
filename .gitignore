@@ -1,0 +1,10 @@
+__pycache__/
+build/
+dist/
+*.spec
+downloads/
+screenshots/
+# Private: links, passcodes and sign-ins
+cookies.txt
+zoom_links.txt
+slides_links.txt
