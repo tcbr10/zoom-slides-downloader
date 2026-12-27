@@ -71,17 +71,16 @@ jobs:
           if (-not ($report -match '^slides failed (not_found|no_access|sign_in) ')) { throw "Slides check failed" }
       - name: Check that the window opens
         run: |
-          Start-Process dist\ZoomSlidesDownloader.exe
-          foreach ($i in 1..60) {
-            Start-Sleep -Milliseconds 500
-            $w = Get-Process ZoomSlidesDownloader -ErrorAction SilentlyContinue | Where-Object MainWindowTitle
-            if ($w) { break }
-          }
-          if (-not $w) { throw "no window" }
-          Start-Sleep 4
+          Start-Process dist\ZoomSlidesDownloader.exe -ArgumentList '--window-test', "$pwd\window.txt"
+          foreach ($i in 1..140) { if (Test-Path window.txt) { break }; Start-Sleep -Milliseconds 500 }
+          Start-Sleep 1
+          $report = if (Test-Path window.txt) { Get-Content window.txt } else { "no report" }
+          $report
           python -c "from PIL import ImageGrab; ImageGrab.grab().save('exe-window.png')"
           Get-Process ZoomSlidesDownloader | Stop-Process
+          if ($report -notmatch '^page ready .* [1-9] fonts') { throw "the page did not load" }
       - uses: actions/upload-artifact@v7
+        if: always()
         with:
           name: ZoomSlidesDownloader
           path: |
@@ -114,17 +113,15 @@ jobs:
         timeout-minutes: 2
         run: |
           codesign --verify --deep --strict --verbose=1 dist/ZoomSlidesDownloader.app
-          open dist/ZoomSlidesDownloader.app
-          for i in $(seq 30); do
-            sleep 0.5
-            title=$(osascript -e 'tell application "System Events" to get name of window 1 of process "ZoomSlidesDownloader"' 2>/dev/null) && break
-          done
-          echo "window: $title"
-          test -n "$title"
-          sleep 4
+          open dist/ZoomSlidesDownloader.app --args --window-test "$PWD/window.txt"
+          for i in $(seq 140); do test -e window.txt && break; sleep 0.5; done
+          sleep 1
+          cat window.txt
           screencapture -x app-window.png
           pkill -x ZoomSlidesDownloader
+          grep -qE '^page ready .* [1-9] fonts' window.txt
       - uses: actions/upload-artifact@v7
+        if: always()
         with:
           name: ZoomSlidesDownloader-mac
           path: |

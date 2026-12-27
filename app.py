@@ -206,7 +206,10 @@ class Api:
     def show_item(self, key):
         return self.open_item(key, select=True)
 
-    # --- Closing
+    # --- The window
+
+    def fill_screen(self):
+        self._window.maximize()
 
     def _closing(self):
         """Closing during a download is confirmed in the page. This runs on the window's own thread, so it must not wait."""
@@ -248,13 +251,29 @@ def self_test(path: str):
     Path(path).write_text("\n".join(lines), encoding="utf-8")
 
 
+def window_test(window, path: str):
+    """Used by the build: report when the page is ready in the packed app. The window stays open for a picture."""
+    start, ready = time.monotonic(), None
+    while not ready and time.monotonic() - start < 60:
+        try:
+            ready = window.evaluate_js("document.body.dataset.ready")
+        except Exception as error:  # the page has not been loaded yet
+            print(error)
+        time.sleep(0.1)
+    fonts = window.evaluate_js("[...document.fonts].filter((font) => font.status === 'loaded').length") if ready else 0
+    Path(path).write_text(f"page {'ready' if ready else 'missing'} after {time.monotonic() - start:.1f}s, {fonts} fonts", encoding="utf-8")
+
+
 def main():
     if sys.argv[1:2] == ["--self-test"]:
         return self_test(sys.argv[2])
     import webview
-    open_window(Api())
+    window = open_window(Api())
     try:
-        webview.start()
+        if sys.argv[1:2] == ["--window-test"]:
+            webview.start(window_test, (window, sys.argv[2]))
+        else:
+            webview.start()
     except Exception as error:
         if MAC or "WebView2" not in str(error):
             raise

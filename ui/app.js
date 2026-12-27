@@ -444,6 +444,8 @@ async function begin() {
   $("settings").addEventListener("change", changed);
   $("settings").addEventListener("click", (event) => { if (event.target === $("settings")) $("settings").close(); }); // outside the panel
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", showSettings);
+  if (screen.availWidth < 1040 || screen.availHeight < 820) api.fill_screen();
+  document.body.dataset.ready = "true";
 }
 
 if (window.pywebview?.api?.state) begin();
