@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(github.ref_name == 'main' && '["windows-latest", "macos-latest"]' || '["windows-latest"]') }}
+        os: [windows-latest, macos-15-intel]  # Macs with Apple silicon are often busy, and the build needs one
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
