@@ -4,7 +4,11 @@ dist/
 *.spec
 downloads/
 screenshots/
+# Made by the build
+icon.png
+ui/fonts/
+package/
+*.tgz
 # Private: links, passcodes and sign-ins
 cookies.txt
-zoom_links.txt
-slides_links.txt
+links.txt

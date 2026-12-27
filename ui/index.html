@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>הורדת הקלטות ומצגות</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body data-empty="true">
+  <svg hidden>
+    <symbol id="i-zoom" viewBox="0 0 24 24"><path d="M9 7.2v9.6c0 .8.9 1.3 1.6.8l7-4.8a1 1 0 0 0 0-1.6l-7-4.8A1 1 0 0 0 9 7.2Z"/></symbol>
+    <symbol id="i-slides" viewBox="0 0 24 24"><path d="M10 6.5h9v2.2h-9zM5 11h14v1.8H5zM8 15.2h11V17H8z"/></symbol>
+    <symbol id="i-done" viewBox="0 0 24 24"><path d="m5 12.6 4.6 4.6L19.2 7.4" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-failed" viewBox="0 0 24 24"><path d="M12 5.5v8.2M12 17.6v.9" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7.5h8.5M17.5 7.5H20M4 16.5h2.5M11.5 16.5H20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="15" cy="7.5" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="9" cy="16.5" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+  </svg>
+
+  <header class="top">
+    <h1>הורדת הקלטות ומצגות</h1>
+    <button type="button" class="button quiet" id="open-settings"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg>הגדרות</button>
+  </header>
+
+  <main>
+    <section class="add">
+      <div class="picture" aria-hidden="true">
+        <div class="frame" data-kind="slides" style="--part: 1"><span class="fill"><svg><use href="#i-slides"/></svg></span></div>
+        <div class="frame" data-kind="zoom" style="--part: .62"><svg><use href="#i-zoom"/></svg><span class="fill"><svg><use href="#i-zoom"/></svg></span></div>
+      </div>
+      <label for="links" id="links-label">הדביקו קישורים להקלטות זום ולמצגות גוגל</label>
+      <div class="add-box">
+        <textarea id="links" rows="1" dir="auto" spellcheck="false" autocomplete="off" aria-describedby="links-hint"></textarea>
+        <button type="button" class="button primary" id="paste">הדבקה</button>
+      </div>
+      <p class="hint"><span id="links-hint">אפשר להדביק כמה קישורים יחד, וגם הודעה שלמה. קודי גישה יזוהו לבד.</span>
+        <button type="button" class="link" id="open-list">טעינה מקובץ טקסט</button></p>
+      <div class="notice" id="notice" role="status" hidden><p></p><ul dir="ltr"></ul><button type="button" class="button quiet" id="close-notice">סגירה</button></div>
+    </section>
+
+    <section class="list" aria-labelledby="count">
+      <div class="list-head"><h2 id="count"></h2><button type="button" class="link" id="clear">ניקוי הרשימה</button></div>
+      <ul id="items"></ul>
+    </section>
+  </main>
+
+  <footer>
+    <dl class="target">
+      <div><dt>נשמר בתיקייה</dt><dd><bdi id="folder" dir="ltr"></bdi><button type="button" class="link" id="pick-folder" aria-label="החלפת התיקייה">החלפה</button><button type="button" class="link" id="open-folder" aria-label="פתיחת התיקייה">פתיחה</button></dd></div>
+      <div><dt>מה נשמר</dt><dd><span id="choices"></span><button type="button" class="link" id="change-choices" aria-label="שינוי מה נשמר">שינוי</button></dd></div>
+    </dl>
+    <div class="run">
+      <p id="summary"></p>
+      <button type="button" class="button" id="cancel-all">ביטול הכול</button>
+      <button type="button" class="button" id="pause-all">השהיית הכול</button>
+      <button type="button" class="button primary" id="start"></button>
+    </div>
+  </footer>
+
+  <template id="item">
+    <li class="item">
+      <div class="frame" role="progressbar" aria-valuemin="0" aria-valuemax="100"><span class="base"></span><span class="fill"><span></span></span></div>
+      <div class="body">
+        <h3 class="title"><bdi class="name"></bdi><bdi class="url" dir="ltr"></bdi></h3>
+        <div class="code"><label></label><input type="text" dir="ltr" autocomplete="off" spellcheck="false"></div>
+        <p class="status"></p>
+      </div>
+      <div class="actions"></div>
+    </li>
+  </template>
+
+  <dialog id="settings" aria-labelledby="settings-title">
+    <form method="dialog">
+      <div class="dialog-head"><h2 id="settings-title">הגדרות</h2><button class="button quiet">סגירה</button></div>
+      <fieldset class="views">
+        <legend>מה לשמור מהקלטת זום</legend>
+        <label><input type="radio" name="video" value="combined"><svg viewBox="0 0 48 27" aria-hidden="true"><path class="screen" d="M0 0h48v27H0z"/><path class="line" d="M6 7h16v2H6zM6 12h20v2H6zM6 17h13v2H6z"/><path class="camera" d="M32 3h13v8H32z"/></svg>מצלמה ומסך יחד</label>
+        <label><input type="radio" name="video" value="camera"><svg viewBox="0 0 48 27" aria-hidden="true"><path class="camera" d="M0 0h48v27H0z"/><path class="person" d="M24 6a5 5 0 1 1 0 10 5 5 0 0 1 0-10ZM14 27c0-5 4.5-9 10-9s10 4 10 9Z"/></svg>מצלמה בלבד</label>
+        <label><input type="radio" name="video" value="screen"><svg viewBox="0 0 48 27" aria-hidden="true"><path class="screen" d="M0 0h48v27H0z"/><path class="line" d="M6 7h24v2H6zM6 12h32v2H6zM6 17h18v2H6z"/></svg>מסך בלבד</label>
+        <label><input type="radio" name="video" value="all"><svg viewBox="0 0 48 27" aria-hidden="true"><path class="camera" d="M0 0h14v27H0z"/><path class="screen" d="M17 0h14v27H17z"/><path class="screen" d="M34 0h14v27H34z"/><path class="camera" d="M40 3h6v5h-6z"/></svg>הכול, בקבצים נפרדים</label>
+        <p class="hint">זום נותן קובצי MP4 באיכות אחת. תצוגה שלא קיימת בהקלטה תוחלף במה שיש.</p>
+        <label class="check"><input type="checkbox" name="transcript">לשמור גם תמלול, אם יש להקלטה</label>
+      </fieldset>
+      <fieldset class="segments">
+        <legend>סוג הקובץ של מצגות</legend>
+        <label><input type="radio" name="slides" value="pptx">PowerPoint</label>
+        <label><input type="radio" name="slides" value="pdf">PDF</label>
+        <label><input type="radio" name="slides" value="both">שניהם</label>
+      </fieldset>
+      <fieldset class="segments">
+        <legend>כמה קבצים להוריד במקביל</legend>
+        <label><input type="radio" name="parallel" value="1">1</label>
+        <label><input type="radio" name="parallel" value="2">2</label>
+        <label><input type="radio" name="parallel" value="3">3</label>
+        <label><input type="radio" name="parallel" value="4">4</label>
+      </fieldset>
+      <div class="field">
+        <label for="login">קישורים שדורשים התחברות</label>
+        <select id="login" name="login"></select>
+        <p class="hint" id="login-hint"></p>
+      </div>
+      <fieldset class="segments">
+        <legend>צבעים</legend>
+        <label><input type="radio" name="theme" value="system">כמו במחשב</label>
+        <label><input type="radio" name="theme" value="light">בהיר</label>
+        <label><input type="radio" name="theme" value="dark">כהה</label>
+      </fieldset>
+      <fieldset class="segments">
+        <legend>גודל הטקסט</legend>
+        <label><input type="radio" name="text" value="normal">רגיל</label>
+        <label><input type="radio" name="text" value="large">גדול</label>
+        <label><input type="radio" name="text" value="largest">גדול מאוד</label>
+      </fieldset>
+    </form>
+  </dialog>
+
+  <dialog id="confirm" class="small" aria-labelledby="confirm-title" aria-describedby="confirm-text">
+    <form method="dialog">
+      <h2 id="confirm-title"></h2>
+      <p id="confirm-text"></p>
+      <div class="dialog-actions"><button class="button primary" value="no" autofocus></button><button class="button danger" value="yes"></button></div>
+    </form>
+  </dialog>
+
+  <div id="live" class="hidden-text" aria-live="polite"></div>
+</body>
+</html>

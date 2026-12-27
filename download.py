@@ -2,11 +2,11 @@
 
 This is the download engine, and also a command-line tool. The window is app.py.
 
-  zoom_links.txt    one recording per line:  URL   or   URL | passcode
-  slides_links.txt  one presentation link per line
+The links are read from links.txt, in any order, one or more per line. A passcode
+goes after its link:  URL | passcode   (or on the next line:  Passcode: 1234)
 
-Empty lines and lines starting with # are ignored. Files already downloaded are
-skipped, so it is safe to run again after a failure or after adding links.
+Lines starting with # are ignored. Files already downloaded are skipped, so it is
+safe to run again after a failure or after adding links.
 
 Usage:
   py download.py                       Slides as PowerPoint (.pptx)
@@ -30,7 +30,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections import Counter, deque
+from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -38,7 +38,10 @@ HERE = Path(__file__).resolve().parent
 SLIDES_BASE = "https://docs.google.com/presentation/d"
 ZOOM_RE = re.compile(r"https?://(?:[\w-]+\.)*zoom\.us/rec(?:ording)?/(?:play|share)/([\w.-]+)")
 SLIDES_RE = re.compile(r"https?://docs\.google\.com/(?:a/[^/]+/)?presentation/(?:u/\d+/)?d/(?!e/)([\w-]+)")
+LINK_RE = re.compile(r"(?:https?://|\b(?:[\w-]+\.)*zoom\.us/|\bdocs\.google\.com/)[^\s|<>\"]+")
+CODE_RE = re.compile(r"(?:passcode|password|קוד גישה|סיסמה)\s*:\s*(\S+)", re.I)
 MAGIC = {"pptx": b"PK", "pdf": b"%PDF"}
+FORMATS = {"pptx": ["pptx"], "pdf": ["pdf"], "both": ["pptx", "pdf"]}
 # Zoom offers only MP4, in one quality, but up to three views of the same recording:
 # "view" (camera), "share" (screen) and "view_with_share" (both in one picture).
 # A view that a recording does not have is replaced by what there is.
@@ -84,11 +87,12 @@ class Stopped(Exception):
 @dataclass
 class Job:
     kind: str                 # "zoom" or "slides"
-    number: int               # position in its list, used as the file name prefix
+    number: int               # position among its kind, used as the file name prefix
     url: str
-    format: str               # slides: "pptx" or "pdf"; zoom: a key of VIDEOS
+    format: str               # slides: a key of FORMATS; zoom: a key of VIDEOS
     passcode: str = ""        # zoom only
     transcript: bool = False  # zoom only: also save the transcript
+    again: bool = False       # download even if the file is already there
 
 
 @dataclass
@@ -96,54 +100,55 @@ class Progress:
     done: int             # bytes
     total: int | None     # None when the server does not say
     speed: float | None   # bytes per second; None in the first second
-    part: str = ""        # which Zoom view this is
+    part: str = ""        # which Zoom view or Slides format this is
 
 
 @dataclass
 class Done:
     title: str = ""
-    parts: list = field(default_factory=list)  # zoom: (view, "1920x1080" or "")
+    parts: list = field(default_factory=list)  # zoom: (view, "1920x1080" or ""); slides: (format, "")
     transcript: bool = False
+    files: list = field(default_factory=list)
 
 
-def parse_links(text: str) -> list[tuple[str, str]]:
-    """Return (url, passcode) pairs from lines of  URL  or  URL | passcode."""
-    items = []
+def parse(text: str) -> tuple[list[tuple[str, str, str]], list[str]]:
+    """Find the links in any pasted text, such as a message or what Zoom's "copy link" button gives.
+
+    Returns (kind, url, passcode) for each recording and presentation, and the links that are neither."""
+    items, unknown, last = [], [], None
     for line in text.lstrip("\ufeff").splitlines():
-        line = line.strip()
-        if line and not line.startswith("#"):
-            url, _, passcode = line.partition("|")
-            items.append((url.strip(), passcode.strip()))
-    return items
-
-
-def parse_zoom(text: str) -> list[tuple[str, str]]:
-    """Like parse_links, and also understands the text that Zoom's "copy link" button gives,
-    where the passcode is on a line of its own after the link."""
-    items = []
-    for url, passcode in parse_links(text):
-        link = re.search(r"\S*(?:://|zoom\.us/)\S*", url)
-        code = re.search(r"(?:passcode|password|קוד גישה|סיסמה)\s*:\s*(\S+)", url, re.I)
-        if link:
-            items.append((link.group(), passcode or (code.group(1) if code else "")))
-        elif code and items and not items[-1][1]:
-            items[-1] = (items[-1][0], code.group(1))
-    return items
+        if line.lstrip().startswith("#"):
+            continue
+        links = list(LINK_RE.finditer(line))
+        ends = [link.start() for link in links[1:]] + [len(line)]
+        # The text after each link may hold its passcode, and so may a line without links.
+        for link, end in zip(links or [None], ends):
+            if link:
+                url = link.group().rstrip("),;'")
+                url = url if "://" in url else "https://" + url
+                kind = "zoom" if ZOOM_RE.match(url) else "slides" if SLIDES_RE.match(url) else ""
+                last = [kind, url, ""]
+                (items if kind else unknown).append(last if kind else url)
+            after = line[link.end() if link else 0:end]
+            code = CODE_RE.search(after)
+            code = code.group(1) if code else after.partition("|")[2].strip()
+            if code and last and last[0] == "zoom" and not last[2]:
+                last[2] = code
+    found = {}  # a link that appears twice is downloaded once
+    for kind, url, code in items:
+        found[kind, url] = found.get((kind, url)) or code
+    return [(kind, url, code) for (kind, url), code in found.items()], unknown
 
 
 def read_file(path: Path) -> str:
     return path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
 
 
-def build_jobs(zoom, slides, formats, video="combined", transcript=False) -> list[Job]:
-    def unique(items):  # a link that appears twice is downloaded once
-        found = {}
-        for url, code in items:
-            found[url] = found.get(url) or code
-        return enumerate(found.items(), 1)
-
-    jobs = [Job("zoom", n, url, video, code, transcript) for n, (url, code) in unique(zoom)]
-    jobs += [Job("slides", n, url, f) for n, (url, _) in unique(slides) for f in formats]
+def build_jobs(items, slides="pptx", video="combined", transcript=False) -> list[Job]:
+    jobs, numbers = [], {"zoom": 0, "slides": 0}
+    for kind, url, code in items:
+        numbers[kind] += 1
+        jobs.append(Job(kind, numbers[kind], url, video if kind == "zoom" else slides, code, transcript))
     return jobs
 
 
@@ -183,8 +188,11 @@ def download_zoom(job: Job, out: Path, cookies, progress, stop, logger=None) -> 
     key = f"zoom {match.group(1)}"
     if job.format != "combined" or job.transcript:
         key += f" {job.format}" + ("+transcript" if job.transcript else "")
-    if key in read_file(archive).splitlines():
-        return "skipped", Done()
+    if not job.again and key in read_file(archive).splitlines():
+        # The list says it was downloaded; if the file was deleted since, it is downloaded again.
+        files = [path for path in sorted(out.iterdir()) if f"[{match.group(1)[:10]}] " in path.name and path.suffix == ".mp4"]
+        if files:
+            return "skipped", Done(files[0].name.split(" - ", 1)[-1].rsplit(" [", 1)[0], files=[str(path) for path in files])
     yt_dlp = load_ytdlp()
 
     def hook(status):
@@ -201,6 +209,7 @@ def download_zoom(job: Job, out: Path, cookies, progress, stop, logger=None) -> 
         "format": VIDEOS[job.format],
         "windowsfilenames": True,
         "retries": 10,
+        "overwrites": job.again or None,
         "progress_hooks": [hook],
     }
     if job.transcript:
@@ -234,13 +243,16 @@ def download_zoom(job: Job, out: Path, cookies, progress, stop, logger=None) -> 
         raise Failed("zoom", message) from None
     if info is None:
         raise Stopped
-    with ARCHIVE_LOCK, archive.open("a", encoding="utf-8") as file:
-        file.write(key + "\n")
-    parts = []
+    with ARCHIVE_LOCK:
+        if key not in read_file(archive).splitlines():
+            with archive.open("a", encoding="utf-8") as file:
+                file.write(key + "\n")
+    parts, files = [], []
     for item in info.get("requested_downloads") or []:
+        files.append(item.get("filepath") or "")
         size = f"{item['width']}x{item['height']}" if item.get("width") and item.get("height") else ""
         parts.append((item.get("format_id") or "", size))
-    return "downloaded", Done(info.get("title") or "", parts, bool(info.get("requested_subtitles")))
+    return "downloaded", Done(info.get("title") or "", parts, bool(info.get("requested_subtitles")), files)
 
 
 def remove_unfinished(job: Job, folder: Path) -> None:
@@ -315,18 +327,25 @@ def download_slides(job: Job, out: Path, opener, progress, stop) -> tuple[str, D
     match = SLIDES_RE.match(job.url)
     if not match:
         raise Failed("slides_link")
-    deck_id = match.group(1)
-    tag = f"[{deck_id[:12]}].{job.format}"
-    for path in out.iterdir():
-        if path.name.endswith(tag):
-            return "skipped", Done(path.name[:-len(tag)].strip())
-
-    export = f"{SLIDES_BASE}/{deck_id}/export/{job.format}"
     key = urllib.parse.parse_qs(urllib.parse.urlparse(job.url).query).get("resourcekey")
+    state, done = "skipped", Done()
+    for kind in FORMATS[job.format]:
+        tag = f"[{match.group(1)[:12]}].{kind}"
+        path = next((path for path in out.iterdir() if path.name.endswith(tag)), None)
+        if not path or job.again:
+            path = download_deck(job, match.group(1), kind, tag, key, out, opener, progress, stop)
+            state = "downloaded"
+        done.title = path.name.split(" - ", 1)[-1][:-len(tag)].strip()
+        done.parts.append((kind, ""))
+        done.files.append(str(path))
+    return state, done
+
+
+def download_deck(job, deck_id, kind, tag, key, out, opener, progress, stop) -> Path:
+    export = f"{SLIDES_BASE}/{deck_id}/export/{kind}"
     if key:
         export += "?" + urllib.parse.urlencode({"resourcekey": key[0]})
-
-    part = out / f"{deck_id}.{job.format}.part"
+    part = out / f"{deck_id}.{kind}.part"
     try:
         with open_with_retry(opener, export, stop) as response:
             title = slides_title(response.headers)
@@ -339,17 +358,18 @@ def download_slides(job: Job, out: Path, opener, progress, stop) -> tuple[str, D
                             raise Stopped
                         file.write(chunk)
                         done += len(chunk)
-                        progress(done, total)
+                        progress(done, total, kind)
             except OSError as error:
                 raise Failed("network", error) from None
         with part.open("rb") as file:
-            is_deck = file.read(4).startswith(MAGIC[job.format])
+            is_deck = file.read(4).startswith(MAGIC[kind])
         if not is_deck:  # Google answers with a sign-in or error page instead of the file
             raise Failed("sign_in")
-        part.replace(out / f"{job.number:02d} - {safe_name(title)} {tag}")
+        path = out / f"{job.number:02d} - {safe_name(title)} {tag}"
+        part.replace(path)
+        return path
     finally:
         part.unlink(missing_ok=True)
-    return "downloaded", Done(title)
 
 
 # --- Running a list ---------------------------------------------------------
@@ -376,113 +396,144 @@ class Meter:
         return Progress(done, total, (done - first) / (now - start) if now - start >= 1 else None, part)
 
 
+class Access:
+    """The folder and the sign-in shared by jobs that were started together."""
+
+    def __init__(self, out: Path, auth: dict):
+        self.out, self.auth = out, auth
+        self.lock = threading.Lock()
+        self.cookies = self.opener = None
+
+    def sign_in(self):  # once for all the jobs: a browser may ask the user to approve it
+        with self.lock:
+            if self.opener is None:
+                self.cookies = load_cookies(self.auth)
+                self.opener = slides_opener(self.cookies)
+
+
+@dataclass
+class Task:
+    job: Job
+    access: Access
+    state: str = "waiting"
+    wanted: str = ""  # what an active task becomes when it stops: "paused" or "cancelled"
+    stop: threading.Event = field(default_factory=threading.Event)
+
+
 class Runner:
-    """Downloads jobs in order, a few at a time. One failure does not stop the others.
+    """Downloads jobs in the order they were added, a few at a time. One failure does not stop the others.
 
-    pause, resume and cancel take job indexes and may be called from any thread. A paused job
-    lets the next one start, and after resume it waits for its turn again.
+    Jobs are known by a key that the caller chooses. All methods may be called from any thread, also
+    while downloads are running. A paused job lets the next one start, and after resume it waits for
+    its turn again. Adding a finished, failed or cancelled job again downloads it again.
 
-    report(index, state, value) is called, from several threads, with state:
+    report(key, state, value) is called, from several threads, with state:
       "waiting", "active", "paused", "cancelled"; "pausing" / "cancelling" (asked, not done yet);
       "progress" (value: Progress); "downloaded" / "skipped" (value: Done); "failed" (value: Failed)
     """
 
-    def __init__(self, jobs, out: Path, auth: dict, report, logger=None, parallel=PARALLEL):
-        self.jobs, self.out, self.auth, self.report, self.logger = jobs, out, auth, report, logger
-        self.parallel = parallel
-        self.states = ["waiting"] * len(jobs)
+    def __init__(self, report, parallel=PARALLEL, logger=None):
+        self.report, self.parallel, self.logger = report, parallel, logger
+        self.tasks: dict[object, Task] = {}
         self.change = threading.Condition(threading.RLock())
-        self.stops = [threading.Event() for _ in jobs]  # tells an active download to stop
-        self.wanted = [""] * len(jobs)                  # and what it becomes: "paused" or "cancelled"
-        self.sign_in = threading.Lock()
-        self.cookies = self.opener = None
         self.cleaners = []
 
+    def add(self, jobs: dict, out: Path, auth: dict):
+        access = Access(out, auth)
+        with self.change:
+            for key, job in jobs.items():
+                if key in self.tasks and self.tasks[key].state in ("waiting", "active", "paused"):
+                    continue
+                self.tasks.pop(key, None)  # so that it moves to the end of the queue
+                self.tasks[key] = Task(job, access)
+                self.report(key, "waiting", None)
+            self._start_next()
+
     def set_parallel(self, parallel):
-        """Takes effect when the next download starts; running ones are not interrupted."""
+        """Running downloads are not interrupted."""
         with self.change:
             self.parallel = parallel
-            self.change.notify_all()
+            self._start_next()
 
-    def pause(self, indexes):
-        self._request(indexes, "paused")
+    def pause(self, keys):
+        self._request(keys, "paused")
 
-    def cancel(self, indexes):
-        self._request(indexes, "cancelled")
+    def cancel(self, keys):
+        self._request(keys, "cancelled")
 
-    def resume(self, indexes):
+    def resume(self, keys):
         with self.change:
-            for index in indexes:
-                if self.states[index] == "paused":
-                    self._set(index, "waiting")
-            self.change.notify_all()
+            for key in keys:
+                if self.tasks[key].state == "paused":
+                    self._set(key, "waiting")
+            self._start_next()
 
-    def _request(self, indexes, wanted):
+    def busy(self) -> bool:
         with self.change:
-            for index in indexes:
-                state = self.states[index]
-                if state == "active":
-                    if self.wanted[index] != "cancelled":
-                        self.wanted[index] = wanted
-                        self.stops[index].set()
-                        self.report(index, "pausing" if wanted == "paused" else "cancelling", None)
-                elif state == "waiting" or (state == "paused" and wanted == "cancelled"):
-                    self._set(index, wanted)
-            self.change.notify_all()
+            return any(task.state in ("waiting", "active", "paused") for task in self.tasks.values())
 
-    def _set(self, index, state, value=None):
-        if state == "cancelled":  # in the background, because it may take a moment
-            job = self.jobs[index]
-            cleaner = threading.Thread(target=remove_unfinished, args=(job, self.out / job.kind), daemon=True)
-            cleaner.start()
-            self.cleaners.append(cleaner)
-        self.states[index] = state
-        self.report(index, state, value)
-
-    def run(self) -> Counter:
+    def wait(self):
         """Return when every job is finished or cancelled; paused jobs are waited for."""
         with self.change:
-            while True:
-                active = self.states.count("active")
-                if "waiting" in self.states and active < self.parallel:
-                    index = self.states.index("waiting")
-                    self.stops[index].clear()
-                    self.wanted[index] = ""
-                    self._set(index, "active")
-                    threading.Thread(target=self._work, args=(index,), daemon=True).start()
-                elif active or "waiting" in self.states or "paused" in self.states:
-                    self.change.wait()
-                else:
-                    break
+            while self.busy():
+                self.change.wait()
         for cleaner in self.cleaners:
             cleaner.join()
-        return Counter(self.states)
 
-    def _work(self, index):
-        state, value = self._download(index)
+    def _request(self, keys, wanted):
         with self.change:
-            self._set(index, state or self.wanted[index], value)
-            self.change.notify_all()
+            for key in keys:
+                task = self.tasks[key]
+                if task.state == "active":
+                    if task.wanted != "cancelled":
+                        task.wanted = wanted
+                        task.stop.set()
+                        self.report(key, "pausing" if wanted == "paused" else "cancelling", None)
+                elif task.state == "waiting" or (task.state == "paused" and wanted == "cancelled"):
+                    self._set(key, wanted)
+            self._start_next()
 
-    def _download(self, index):
+    def _set(self, key, state, value=None):
+        task = self.tasks[key]
+        if state == "cancelled":  # in the background, because it may take a moment
+            cleaner = threading.Thread(target=remove_unfinished, args=(task.job, task.access.out / task.job.kind), daemon=True)
+            cleaner.start()
+            self.cleaners.append(cleaner)
+        task.state = state
+        self.report(key, state, value)
+        self.change.notify_all()
+
+    def _start_next(self):
+        free = self.parallel - sum(task.state == "active" for task in self.tasks.values())
+        for key in [key for key, task in self.tasks.items() if task.state == "waiting"][:max(free, 0)]:
+            task = self.tasks[key]
+            task.stop.clear()
+            task.wanted = ""
+            self._set(key, "active")
+            threading.Thread(target=self._work, args=(key, task), daemon=True).start()
+
+    def _work(self, key, task):
+        state, value = self._download(key, task)
+        with self.change:
+            self._set(key, state or task.wanted, value)
+            self._start_next()
+
+    def _download(self, key, task):
         """Return the final state and its value, or ("", None) if the download was stopped."""
-        job, stop, meter = self.jobs[index], self.stops[index], Meter()
+        job, access, meter = task.job, task.access, Meter()
 
         def progress(done, total, part=""):
             value = meter.update(done, total, part)
             if value:
-                self.report(index, "progress", value)
+                self.report(key, "progress", value)
 
         try:
-            folder = self.out / job.kind
+            folder = access.out / job.kind
             folder.mkdir(parents=True, exist_ok=True)
-            with self.sign_in:  # once for the whole list: a browser may ask the user to approve it
-                if self.opener is None:
-                    self.cookies = load_cookies(self.auth)
-                    self.opener = slides_opener(self.cookies)
+            access.sign_in()
             if job.kind == "zoom":
-                return download_zoom(job, folder, self.cookies, progress, stop, self.logger)
-            return download_slides(job, folder, self.opener, progress, stop)
+                return download_zoom(job, folder, access.cookies, progress, task.stop, self.logger)
+            return download_slides(job, folder, access.opener, progress, task.stop)
         except Stopped:
             return "", None
         except Failed as error:
@@ -497,10 +548,9 @@ def main(argv=None) -> int:
             stream.reconfigure(encoding="utf-8", errors="replace")
 
     parser = argparse.ArgumentParser(description="Download Zoom recordings and Google Slides from lists of links.")
-    parser.add_argument("--zoom", type=Path, default=HERE / "zoom_links.txt", help="Zoom list file")
-    parser.add_argument("--slides", type=Path, default=HERE / "slides_links.txt", help="Slides list file")
+    parser.add_argument("links", nargs="?", type=Path, default=HERE / "links.txt", help="file with the links")
     parser.add_argument("--out", type=Path, default=HERE / "downloads", help="output folder")
-    parser.add_argument("--format", choices=["pptx", "pdf", "both"], default="pptx", help="Slides format")
+    parser.add_argument("--format", choices=list(FORMATS), default="pptx", help="Slides format")
     parser.add_argument("--video", choices=list(VIDEOS), default="combined", help="which Zoom view to save")
     parser.add_argument("--transcript", action="store_true", help="also save the Zoom transcript, if there is one")
     parser.add_argument("--parallel", type=int, choices=range(1, 5), default=PARALLEL, help="files at the same time")
@@ -513,33 +563,37 @@ def main(argv=None) -> int:
     if args.cookies and not args.cookies.exists():
         parser.error(f"cookies file not found: {args.cookies}")
 
-    formats = ["pptx", "pdf"] if args.format == "both" else [args.format]
-    jobs = build_jobs(parse_zoom(read_file(args.zoom)), parse_links(read_file(args.slides)), formats,
-                      args.video, args.transcript)
-    if not jobs:
-        print(f"No links found. Add links to {args.zoom.name} and {args.slides.name}.")
+    items, unknown = parse(read_file(args.links))
+    for url in unknown:
+        print(f"Not a Zoom recording or a Google Slides link: {url}")
+    if not items:
+        print(f"No links found. Add links to {args.links}")
         return 1
+    jobs = dict(enumerate(build_jobs(items, args.format, args.video, args.transcript)))
     auth = {}
     if args.browser:
         auth = {"cookiesfrombrowser": (args.browser,)}
     elif args.cookies:
         auth = {"cookiefile": str(args.cookies)}
 
-    failures = []
+    failures, finished = [], {"downloaded": 0, "skipped": 0}
 
-    def report(index, state, value):
-        job = jobs[index]
-        label = f"{job.kind} {job.number} ({job.format})"
+    def report(key, state, value):
+        job = jobs[key]
+        label = f"{job.kind} {job.number}"
         if state == "active":
             print(f"[{label}] started: {job.url}")
         elif state == "failed":
             failures.append((label, job.url, value))
             print(f"[{label}] FAILED: {value}")
-        elif state in ("downloaded", "skipped"):
+        elif state in finished:
+            finished[state] += 1
             print(f"[{label}] {state} {value.title}")
 
-    counts = Runner(jobs, args.out, auth, report, parallel=args.parallel).run()
-    print(f"\nDownloaded: {counts['downloaded']}   Already there: {counts['skipped']}   Failed: {counts['failed']}")
+    runner = Runner(report, args.parallel)
+    runner.add(jobs, args.out, auth)
+    runner.wait()
+    print(f"\nDownloaded: {finished['downloaded']}   Already there: {finished['skipped']}   Failed: {len(failures)}")
     for label, url, reason in failures:
         print(f" - {label}: {reason}\n   {url}")
     print(f"Files are in: {args.out}")

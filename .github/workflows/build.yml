@@ -4,7 +4,7 @@ name: Build
 # packed with the newest yt-dlp - do that when Zoom downloads stop working.
 on:
   push:
-    branches: [main]
+    branches: [main, new-ui]
   workflow_dispatch:
 
 permissions:
@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        os: ${{ fromJSON(github.ref_name == 'main' && '["windows-latest", "macos-latest"]' || '["windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
@@ -26,11 +26,21 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
-      - run: python -m pip install --quiet --disable-pip-version-check yt-dlp pillow certifi
+      - run: python -m pip install --quiet --disable-pip-version-check yt-dlp pywebview pillow certifi
+      - &fonts
+        name: Add the Hebrew font
+        shell: bash
+        run: |
+          npm pack --silent @fontsource/ibm-plex-sans-hebrew@6.0.0
+          tar -xzf fontsource-ibm-plex-sans-hebrew-6.0.0.tgz
+          mkdir -p ui/fonts
+          cp package/LICENSE package/files/ibm-plex-sans-hebrew-{hebrew,latin}-{400,500,600}-normal.woff2 ui/fonts/
       - run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
         if: runner.os == 'Windows'
         continue-on-error: true
-      - run: python -m unittest -v test_download test_app
+      - run: python -m unittest -v test_download
+      - run: python test_app.py
+        timeout-minutes: 3
         env:
           SCREENSHOTS: screenshots
       - uses: actions/upload-artifact@v7
@@ -47,8 +57,10 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
-      - run: python -m pip install --quiet --disable-pip-version-check yt-dlp pyinstaller pillow
-      - run: pyinstaller --noconfirm --onefile --windowed --name ZoomSlidesDownloader app.py
+      - run: python -m pip install --quiet --disable-pip-version-check yt-dlp pywebview pyinstaller pillow
+      - *fonts
+      - run: python make_icon.py
+      - run: pyinstaller --noconfirm --onefile --windowed --name ZoomSlidesDownloader --icon icon.png --add-data ui:ui app.py
       - name: Check that the EXE reaches Zoom and Google
         run: |
           $p = Start-Process dist\ZoomSlidesDownloader.exe -ArgumentList '--self-test', "$pwd\selftest.txt" -PassThru
@@ -66,7 +78,7 @@ jobs:
             if ($w) { break }
           }
           if (-not $w) { throw "no window" }
-          Start-Sleep 1
+          Start-Sleep 4
           python -c "from PIL import ImageGrab; ImageGrab.grab().save('exe-window.png')"
           Get-Process ZoomSlidesDownloader | Stop-Process
       - uses: actions/upload-artifact@v7
@@ -77,6 +89,7 @@ jobs:
             exe-window.png
 
   build-mac:
+    if: github.ref_name == 'main'
     runs-on: macos-latest
     timeout-minutes: 15
     steps:
@@ -84,8 +97,10 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
-      - run: python -m pip install --quiet --disable-pip-version-check yt-dlp certifi pyinstaller
-      - run: pyinstaller --noconfirm --windowed --name ZoomSlidesDownloader --osx-bundle-identifier io.github.tcbr10.zoomslidesdownloader app.py
+      - run: python -m pip install --quiet --disable-pip-version-check yt-dlp pywebview certifi pyinstaller pillow
+      - *fonts
+      - run: python make_icon.py
+      - run: pyinstaller --noconfirm --windowed --name ZoomSlidesDownloader --icon icon.png --add-data ui:ui --osx-bundle-identifier io.github.tcbr10.zoomslidesdownloader app.py
       # The zip keeps the links and permissions inside the app.
       - run: ditto -c -k --keepParent dist/ZoomSlidesDownloader.app ZoomSlidesDownloader-mac.zip
       - name: Check that the app reaches Zoom and Google
@@ -106,7 +121,7 @@ jobs:
           done
           echo "window: $title"
           test -n "$title"
-          sleep 1
+          sleep 4
           screencapture -x app-window.png
           pkill -x ZoomSlidesDownloader
       - uses: actions/upload-artifact@v7
