@@ -5,9 +5,11 @@ The page (ui/app.js) calls the methods of Api and collects what happened with Ap
 from __future__ import annotations
 
 import ctypes
+import http.server
 import json
 import mimetypes
 import os
+import socketserver
 import subprocess
 import sys
 import tempfile
@@ -223,8 +225,18 @@ class Api:
         threading.Timer(0.1, self._window.destroy).start()  # after this call has returned to the page
 
 
+def bind_without_lookup(server):
+    """Replaces HTTPServer.server_bind, which also looks up this computer's name on the network.
+
+    The window gets its page from a small server inside the program. The name is not needed for that,
+    and on some networks looking it up takes half a minute, in which the window stays empty."""
+    socketserver.TCPServer.server_bind(server)
+    server.server_name, server.server_port = server.server_address[:2]
+
+
 def open_window(api: Api, **options):
     import webview
+    http.server.HTTPServer.server_bind = bind_without_lookup
     # The registry of some Windows computers gives these files a wrong type, and then they are not loaded.
     mimetypes.add_type("text/javascript", ".js")
     mimetypes.add_type("text/css", ".css")
