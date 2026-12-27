@@ -175,20 +175,6 @@ def load_cookies(auth: dict):
 
 # --- Zoom -------------------------------------------------------------------
 
-def close_files(error: BaseException) -> None:
-    """Close the file and connection that yt-dlp leaves open when it is stopped in the middle.
-
-    It keeps the file locked while it is open, so it could not be resumed or deleted."""
-    step = error.__traceback__
-    while step:
-        context = step.tb_frame.f_locals.get("ctx")
-        for name in ("stream", "data"):
-            opened = getattr(context, name, None)
-            if hasattr(opened, "close"):
-                opened.close()
-        step = step.tb_next
-
-
 def download_zoom(job: Job, out: Path, cookies, progress, stop, logger=None) -> tuple[str, Done]:
     match = ZOOM_RE.match(job.url)
     if not match:
@@ -234,8 +220,8 @@ def download_zoom(job: Job, out: Path, cookies, progress, stop, logger=None) -> 
                 raise Failed("zoom_page") from None
             if not stop.is_set():
                 info = ydl.process_ie_result(page, download=True)
-    except yt_dlp.utils.DownloadCancelled as error:
-        close_files(error)
+    except yt_dlp.utils.DownloadCancelled:
+        pass
     except (yt_dlp.utils.YoutubeDLError, OSError) as error:
         message = re.sub(r"\x1b\[[0-9;]*m", "", str(error)).replace("ERROR: ", "")
         message = message.split("; please report this issue")[0]
