@@ -56,6 +56,7 @@ class WindowTest(test_download.Base):
         self.wait(lambda: api._settings["folder"] == str(self.out))
 
     def tearDown(self):
+        js("document.querySelectorAll('dialog[open]').forEach((dialog) => dialog.close())")  # if a test failed
         js("api.cancel(having(...RUNNING, 'paused').map((item) => item.id))")
         self.wait(lambda: not api._runner.busy())
         self.wait(lambda: js("having(...RUNNING, 'paused').length") == 0)
@@ -107,7 +108,7 @@ class WindowTest(test_download.Base):
         js("{ const input = document.querySelectorAll('.code input')[2]; input.value = 'p@ss|1'; input.dispatchEvent(new Event('input')); }")
         self.press(2, "retry")
         self.wait(lambda: self.statuses() == ["downloaded"] * 4)
-        self.assertEqual(js("document.getElementById('summary').innerText"), "כל 4 הפריטים נשמרו")
+        self.wait(lambda: js("document.getElementById('summary').textContent") == "כל 4 הפריטים נשמרו")
         self.assertEqual(len(self.files("zoom")), 3)
 
     def test_3_buttons_while_downloading(self):
@@ -153,7 +154,7 @@ class WindowTest(test_download.Base):
         self.assertEqual(js("document.querySelector('[name=video]:checked').value"), "combined")
         js("document.querySelector('[name=slides][value=pdf]').click()")
         self.wait(lambda: json.loads(api._file.read_text(encoding="utf-8"))["slides"] == "pdf")
-        self.assertIn("PDF", js("document.getElementById('choices').textContent"))
+        self.wait(lambda: "PDF" in js("document.getElementById('choices').textContent"))
         picture("6-settings.png")
         js("document.getElementById('settings').close()")
 
