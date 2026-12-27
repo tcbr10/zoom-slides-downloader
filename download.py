@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import re
+import ssl
 import sys
 import threading
 import urllib.error
@@ -155,8 +156,17 @@ def download_zoom(job: Job, out: Path, auth: dict, progress, stop, logger=None) 
 
 # --- Google Slides ----------------------------------------------------------
 
+def ssl_context():
+    """Use certifi where it is installed: a packed Mac app has no certificates of its own."""
+    try:
+        import certifi
+    except ImportError:
+        return ssl.create_default_context()
+    return ssl.create_default_context(cafile=certifi.where())
+
+
 def slides_opener(auth: dict):
-    handlers = []
+    handlers = [urllib.request.HTTPSHandler(context=ssl_context())]
     if auth:
         yt_dlp = load_ytdlp()
         try:

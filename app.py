@@ -9,7 +9,7 @@ import tempfile
 import threading
 import tkinter as tk
 from pathlib import Path
-from tkinter import filedialog, messagebox, ttk
+from tkinter import filedialog, font, messagebox, ttk
 
 import download
 
@@ -18,7 +18,13 @@ if sys.stdout is None:  # a windowed EXE has no console, and libraries may still
 
 TITLE = "הורדת הקלטות זום ומצגות גוגל"
 FORMATS = {"PowerPoint": ["pptx"], "PDF": ["pdf"], "שניהם": ["pptx", "pdf"]}
-NO_LOGIN, FIREFOX, COOKIES = "ללא התחברות", "התחברות מהדפדפן Firefox", "קובץ cookies.txt"
+MAC = sys.platform == "darwin"
+NO_LOGIN, COOKIES = "ללא התחברות", "קובץ cookies.txt"
+# On Windows, Chrome and the browsers based on it do not let other programs read the sign-in.
+BROWSERS = {f"התחברות מהדפדפן {name}": name.lower() for name in (["Chrome", "Brave", "Firefox"] if MAC else ["Firefox"])}
+# Copy and paste keys by their position, which does not depend on the keyboard language.
+KEYS = ({9: "<<Paste>>", 8: "<<Copy>>", 7: "<<Cut>>", 0: "<<SelectAll>>"} if MAC else
+        {86: "<<Paste>>", 67: "<<Copy>>", 88: "<<Cut>>", 65: "<<SelectAll>>"})
 STATES = {"waiting": "ממתין", "started": "מתחיל", "downloaded": "ירד", "skipped": "כבר קיים",
           "failed": "נכשל", "stopped": "נעצר"}
 REASONS = {
@@ -68,7 +74,7 @@ class App:
         root.minsize(px(720), min(px(620), height))
         ttk.Style(root).configure("Treeview", rowheight=px(24))
         root.protocol("WM_DELETE_WINDOW", self.close)
-        root.bind_all("<Control-KeyPress>", self.hebrew_shortcut)
+        root.bind_all("<Command-KeyPress>" if MAC else "<Control-KeyPress>", self.hebrew_shortcut)
 
         page = ttk.Frame(root, padding=px(16))
         page.pack(fill="both", expand=True)
@@ -88,7 +94,7 @@ class App:
         self.login = tk.StringVar(value=NO_LOGIN)
         self.cookies = ""
         self.option(options, 5, "סוג קובץ למצגות", self.format, list(FORMATS), 12)
-        login = self.option(options, 2, "קישורים פרטיים", self.login, [NO_LOGIN, FIREFOX, COOKIES], 26)
+        login = self.option(options, 2, "קישורים פרטיים", self.login, [NO_LOGIN, *BROWSERS, COOKIES], 26)
         login.bind("<<ComboboxSelected>>", self.login_changed)
 
         folder = ttk.Frame(page)
@@ -136,7 +142,8 @@ class App:
         header = ttk.Frame(page)
         header.grid(row=row, column=0, sticky="ew", pady=(0 if row == 0 else 12, 4))
         header.columnconfigure(1, weight=1)
-        ttk.Label(header, text=title, font=("TkDefaultFont", 12, "bold")).grid(row=0, column=2)
+        size = font.nametofont("TkDefaultFont").actual("size") + 3
+        ttk.Label(header, text=title, font=("TkDefaultFont", size, "bold")).grid(row=0, column=2)
         ttk.Label(header, text=hint, foreground="#666666", anchor="e").grid(row=0, column=1, sticky="e", padx=10)
         frame = ttk.Frame(page)
         frame.grid(row=row + 1, column=0, sticky="nsew")
@@ -147,7 +154,8 @@ class App:
         bar = ttk.Scrollbar(frame, command=box.yview)
         bar.grid(row=0, column=1, sticky="ns")
         box.configure(yscrollcommand=bar.set)
-        box.bind("<Button-3>", self.context_menu)
+        for click in ("<Button-2>", "<Button-3>", "<Control-Button-1>") if MAC else ("<Button-3>",):
+            box.bind(click, self.context_menu)
         ttk.Button(header, text="טעינה מקובץ", command=lambda: self.load_file(box)).grid(row=0, column=0)
         return box
 
@@ -159,10 +167,10 @@ class App:
         return combo
 
     def hebrew_shortcut(self, event):
-        """Tk ignores Ctrl+V/C/X/A while the keyboard is in Hebrew; handle them by key position."""
-        if sys.platform != "win32" or event.keysym.lower() in ("v", "c", "x", "a"):
+        """Tk ignores Ctrl/Cmd+V/C/X/A while the keyboard is in Hebrew; handle them by key position."""
+        if event.keysym.lower() in ("v", "c", "x", "a"):
             return
-        action = {86: "<<Paste>>", 67: "<<Copy>>", 88: "<<Cut>>", 65: "<<SelectAll>>"}.get(event.keycode)
+        action = KEYS.get(event.keycode >> 24 if MAC else event.keycode)  # on a Mac the key is in the top byte
         if action:
             event.widget.event_generate(action)
 
@@ -219,8 +227,12 @@ class App:
         except OSError as error:
             messagebox.showerror(TITLE, f"אי אפשר לשמור בתיקייה הזאת\n{error}")
             return
-        auth = {NO_LOGIN: {}, FIREFOX: {"cookiesfrombrowser": ("firefox",)},
-                COOKIES: {"cookiefile": self.cookies}}[self.login.get()]
+        login = self.login.get()
+        auth = {}
+        if login in BROWSERS:
+            auth = {"cookiesfrombrowser": (BROWSERS[login],)}
+        elif login == COOKIES:
+            auth = {"cookiefile": self.cookies}
 
         self.jobs = jobs
         self.details.clear()
