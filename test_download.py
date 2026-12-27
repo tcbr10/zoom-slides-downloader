@@ -35,9 +35,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         try:
             if self.command != "HEAD":
                 for start in range(0, len(body), 1 << 16):
-                    self.wfile.write(body[start:start + (1 << 16)])
                     if slow:
                         time.sleep(0.05)  # 3 MB take about 2.5 seconds
+                    self.wfile.write(body[start:start + (1 << 16)])
         except ConnectionError:
             pass
 
@@ -61,6 +61,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if name.endswith(".mp4"):
             wanted = re.match(r"bytes=(\d+)-", self.headers.get("Range", ""))
             start = int(wanted.group(1)) if wanted else 0
+            if start >= len(VIDEO):
+                return self.reply(416, headers=[("Content-Range", f"bytes */{len(VIDEO)}")])
             if start:
                 self.server.resumed.append(start)
             headers = [("Content-Type", "video/mp4"), ("Accept-Ranges", "bytes")]
@@ -289,8 +291,19 @@ class ZoomTest(Base):
 
     def test_parallel(self):
         links = "\n".join(f"https://zoom.us/rec/share/slow-{n}" for n in range(3))
-        self.assertEqual(self.run_list(zoom=links, parallel=2), ["downloaded"] * 3)
-        self.assertEqual(self.server.most_active, 2)
+        active = []
+        result = self.run_list(zoom=links, parallel=2, on_event=lambda runner, *_: active.append(runner.states.count("active")))
+        self.assertEqual(result, ["downloaded"] * 3)
+        self.assertEqual(max(active), 2)
+        self.assertGreaterEqual(self.server.most_active, 2)  # and they really overlap
+
+    def test_pause_at_the_end(self):
+        """A file whose last byte has arrived is finished, not paused."""
+        def on_event(runner, index, state, value):
+            if state == "progress" and value.done == value.total:
+                runner.pause([0])
+
+        self.assertEqual(self.run_list(zoom="https://zoom.us/rec/share/combined-1", on_event=on_event), ["downloaded"])
 
 
 if __name__ == "__main__":

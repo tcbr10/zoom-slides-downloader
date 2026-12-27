@@ -203,11 +203,11 @@ def download_zoom(job: Job, out: Path, cookies, progress, stop, logger=None) -> 
 
     def hook(status):
         if status.get("status") == "downloading":
-            if stop.is_set():
+            done = status.get("downloaded_bytes") or 0
+            total = status.get("total_bytes") or status.get("total_bytes_estimate")
+            if stop.is_set() and done != total:  # a file that is already whole is left to finish
                 raise yt_dlp.utils.DownloadCancelled()
-            progress(status.get("downloaded_bytes") or 0,
-                     status.get("total_bytes") or status.get("total_bytes_estimate"),
-                     (status.get("info_dict") or {}).get("format_id") or "")
+            progress(done, total, (status.get("info_dict") or {}).get("format_id") or "")
 
     options = {
         "paths": {"home": str(out)},
