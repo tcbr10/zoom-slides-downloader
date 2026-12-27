@@ -71,14 +71,20 @@ jobs:
           if (-not ($report -match '^slides failed (not_found|no_access|sign_in) ')) { throw "Slides check failed" }
       - name: Check that the window opens
         run: |
-          Start-Process dist\ZoomSlidesDownloader.exe -ArgumentList '--window-test', "$pwd\window.txt"
-          foreach ($i in 1..140) { if (Test-Path window.txt) { break }; Start-Sleep -Milliseconds 500 }
-          Start-Sleep 1
-          $report = if (Test-Path window.txt) { Get-Content window.txt } else { "no report" }
-          $report
-          python -c "from PIL import ImageGrab; ImageGrab.grab().save('exe-window.png')"
-          Get-Process ZoomSlidesDownloader | Stop-Process
-          if ($report -notmatch '^page ready .* [1-9] fonts') { throw "the page did not load" }
+          foreach ($try in "first", "second") {
+            Remove-Item window.txt -ErrorAction SilentlyContinue
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            Start-Process dist\ZoomSlidesDownloader.exe -ArgumentList '--window-test', "$pwd\window.txt"
+            foreach ($i in 1..600) { if (Test-Path window.txt) { break }; Start-Sleep -Milliseconds 100 }
+            $total = $clock.Elapsed.TotalSeconds
+            Start-Sleep 1
+            $report = if (Test-Path window.txt) { Get-Content window.txt } else { "no report" }
+            "$try start, $total seconds in all: $report"
+            if ($try -eq "second") { python -c "from PIL import ImageGrab; ImageGrab.grab().save('exe-window.png')" }
+            Get-Process ZoomSlidesDownloader | Stop-Process
+            if ($report -notmatch '^page ready .* [1-9] fonts') { throw "the page did not load" }
+            Start-Sleep 2
+          }
       - uses: actions/upload-artifact@v7
         if: always()
         with:

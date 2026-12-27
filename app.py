@@ -269,11 +269,13 @@ def main():
         return self_test(sys.argv[2])
     import webview
     window = open_window(Api())
+    # A lasting profile for the web view opens much faster than a new one every time. The page keeps nothing in it.
+    options = {"private_mode": False, "storage_path": str(SETTINGS_FILE.parent / "webview")}
     try:
         if sys.argv[1:2] == ["--window-test"]:
-            webview.start(window_test, (window, sys.argv[2]))
+            webview.start(window_test, (window, sys.argv[2]), **options)
         else:
-            webview.start()
+            webview.start(**options)
     except Exception as error:
         if MAC or "WebView2" not in str(error):
             raise
