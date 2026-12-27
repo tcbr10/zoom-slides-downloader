@@ -4,7 +4,7 @@ name: Build
 # packed with the newest yt-dlp - do that when Zoom downloads stop working.
 on:
   push:
-    branches: [main, new-ui]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -152,6 +152,6 @@ jobs:
         with:
           pattern: ZoomSlidesDownloader*
           merge-multiple: true
-      - run: gh release create "v1.${{ github.run_number }}" dist/ZoomSlidesDownloader.exe ZoomSlidesDownloader-mac.zip --repo "${{ github.repository }}" --target "${{ github.sha }}" --title "v1.${{ github.run_number }}" --notes "ZoomSlidesDownloader.exe is for Windows. ZoomSlidesDownloader-mac.zip is for Macs, with Apple silicon or Intel."
+      - run: gh release create "v2.${{ github.run_number }}" dist/ZoomSlidesDownloader.exe ZoomSlidesDownloader-mac.zip --repo "${{ github.repository }}" --target "${{ github.sha }}" --title "v2.${{ github.run_number }}" --notes "ZoomSlidesDownloader.exe is for Windows. ZoomSlidesDownloader-mac.zip is for Macs, with Apple silicon or Intel."
         env:
           GH_TOKEN: ${{ github.token }}
