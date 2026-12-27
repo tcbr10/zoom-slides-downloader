@@ -251,7 +251,8 @@ class ZoomTest(Base):
         self.assertEqual(len([v for v in self.views() if v.startswith("combined") and v.endswith("mp4")]), 3)
 
     def test_pause_and_resume(self):
-        """The second half continues from where the first one stopped, and the file is whole."""
+        """The second half continues from where the first one stopped, and the file is whole.
+        It is resumed at the very moment it is paused, when the file could still be locked."""
         paused = []
 
         def on_event(runner, index, state, value):
@@ -260,7 +261,7 @@ class ZoomTest(Base):
                 runner.pause([0])
             elif state == "paused":
                 self.assertEqual(len([n for n in self.files("zoom") if n.endswith(".part")]), 1)
-                threading.Timer(0.2, runner.resume, [[0]]).start()
+                runner.resume([0])
 
         self.assertEqual(self.run_list(zoom="https://zoom.us/rec/share/slow-1", on_event=on_event), ["downloaded"])
         self.assertEqual(len(self.server.resumed), 1)

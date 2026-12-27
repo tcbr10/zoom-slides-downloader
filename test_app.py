@@ -112,11 +112,13 @@ class WindowTest(test_download.Base):
         self.assertEqual(window.pause_button.cget("text"), "המשך הכול")
         window.pause_button.invoke()
         rows[0].pause.invoke()  # all were resumed, so this pauses the first one again
+        self.wait(root, lambda: rows[0].state == "paused")
         self.wait(root, lambda: rows[4].state == "active" or rows[4].state == "downloaded")
         with mock.patch.object(app.messagebox, "askokcancel", return_value=True):
             window.cancel_button.invoke()
         self.wait(root, lambda: not window.running)
-        self.assertEqual(rows[0].state, "cancelled")
+        self.assertEqual((rows[0].state, rows[3].state), ("cancelled", "cancelled"))
+        self.assertNotIn("failed", self.states(window), [row.status.cget("text") for row in rows])
         self.assertFalse([name for name in self.files("zoom") if name.endswith(".part")])
 
     @unittest.skipUnless(WINDOWS, "Windows only")

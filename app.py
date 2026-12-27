@@ -509,7 +509,7 @@ class App:
         self.summary.configure(text=rtl(DOT.join(pieces)))
 
     def pause_row(self, index):
-        if self.rows[index].state == "paused":
+        if self.runner.states[index] == "paused":
             self.runner.resume([index])
         else:
             self.runner.pause([index])
